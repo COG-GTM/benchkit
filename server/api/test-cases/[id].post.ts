@@ -39,16 +39,13 @@ export default defineEventHandler(async (event) => {
       ),
     ];
     // Projects deleted since the case was assigned no longer count.
-    const [ownedProjects, existingProjects] = await Promise.all([
-      Project.countDocuments({
-        _id: { $in: assignedProjectIds },
-        owner: user._id,
-      }),
-      Project.countDocuments({ _id: { $in: assignedProjectIds } }),
-    ]);
+    const assignedProjects = await Project.find({
+      _id: { $in: assignedProjectIds },
+    }).select("owner");
     const ownsAssignedProject =
       user.role === "admin" ||
-      (ownedProjects > 0 && ownedProjects === existingProjects);
+      (assignedProjects.length > 0 &&
+        assignedProjects.every((p) => String(p.owner) === String(user._id)));
 
     if (method === "DELETE") {
       if (!ownsAssignedProject) {
