@@ -32,6 +32,7 @@ const userSchema = new Schema<IUser>(
     azureId: {
       type: String,
       required: false,
+      trim: true,
       unique: true,
       sparse: true, // This allows multiple null/undefined values
     },
