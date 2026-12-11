@@ -472,6 +472,23 @@ describe("cross-user access", () => {
     await TestCase.deleteOne({ _id: ids.aliceTestCase });
   });
 
+  it("owners of every remaining project can still change a case after a project is deleted", async () => {
+    const deletedProject = new mongoose.Types.ObjectId();
+    await TestCase.create({
+      _id: ids.aliceTestCase,
+      inputs: [{ type: "txt", file: "orphan.txt", filename: "orphan.txt" }],
+      original: { answer: "old" },
+      assigned: [{ project: ids.bobProject }, { project: deletedProject }],
+      validated: [],
+    });
+    const res = await api(`/api/test-cases/${ids.aliceTestCase}`, {
+      as: "oid-bob",
+      body: { _method: "PATCH", original: { answer: "new" } },
+    });
+    expect(res.status).toBe(200);
+    await TestCase.deleteOne({ _id: ids.aliceTestCase });
+  });
+
   it("a user cannot plant test cases in another user's project", async () => {
     const res = await api("/api/test-cases", {
       as: "oid-alice",
