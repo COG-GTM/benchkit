@@ -17,6 +17,15 @@ export default defineEventHandler(async (event) => {
       });
     }
 
+    // Only canonical ids, so `isSelf` cannot be dodged with an equivalent
+    // spelling of the caller's own id.
+    if (!/^[0-9a-f]{24}$/.test(userId)) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: "User not found",
+      });
+    }
+
     const isSelf = String(caller._id) === userId;
 
     if (!isAdmin && !isSelf) {
@@ -57,6 +66,26 @@ export default defineEventHandler(async (event) => {
       // themselves (and possibly everyone) out of administration.
       const editableFields =
         isAdmin && !isSelf ? ADMIN_EDITABLE_FIELDS : SELF_EDITABLE_FIELDS;
+      const target = await User.findById(userId);
+      if (!target) {
+        throw createError({
+          statusCode: 404,
+          statusMessage: "User not found",
+        });
+      }
+      const blockedChange = ADMIN_EDITABLE_FIELDS.find(
+        (field) =>
+          !(editableFields as readonly string[]).includes(field) &&
+          body[field] !== undefined &&
+          String(body[field]).trim() !== String(target[field] ?? "").trim(),
+      );
+      if (blockedChange) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: `You cannot change your own ${blockedChange}`,
+        });
+      }
+
       const updateData: Record<string, unknown> = {};
       for (const field of editableFields) {
         if (body[field] !== undefined) {

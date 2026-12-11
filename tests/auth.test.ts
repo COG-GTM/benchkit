@@ -5,7 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetch, setup } from "@nuxt/test-utils/e2e";
+import { fetch, setup, url } from "@nuxt/test-utils/e2e";
 import { exportJWK, generateKeyPair, SignJWT, type CryptoKey } from "jose";
 import mongoose from "mongoose";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -298,7 +298,12 @@ describe("cross-user access", () => {
         azureId: "oid-admin",
       },
     });
-    expect(res.status).toBe(200);
+    expect(res.status).toBe(403);
+    const renamed = await api(`/api/users/${ids.alice}`, {
+      as: "oid-alice",
+      body: { _method: "PATCH", name: "Alice A.", role: "user" },
+    });
+    expect(renamed.status).toBe(200);
     const alice = await User.findById(ids.alice);
     expect(alice?.name).toBe("Alice A.");
     expect(alice?.role).toBe("user");
@@ -444,6 +449,29 @@ describe("cross-user access", () => {
     expect(res.status).toBe(200);
   });
 
+  it("readers and partial owners cannot change or delete a shared test case", async () => {
+    await TestCase.create({
+      _id: ids.aliceTestCase,
+      inputs: [{ type: "txt", file: "shared.txt", filename: "shared.txt" }],
+      original: { answer: "shared" },
+      assigned: [{ project: ids.aliceProject }, { project: ids.bobProject }],
+      validated: [],
+    });
+    for (const body of [
+      { _method: "PATCH", original: { answer: "pwned" } },
+      { _method: "DELETE" },
+    ]) {
+      const res = await api(`/api/test-cases/${ids.aliceTestCase}`, {
+        as: "oid-bob",
+        body,
+      });
+      expect(res.status).toBe(403);
+    }
+    const testCase = await TestCase.findById(ids.aliceTestCase);
+    expect(testCase?.original).toEqual({ answer: "shared" });
+    await TestCase.deleteOne({ _id: ids.aliceTestCase });
+  });
+
   it("a user cannot plant test cases in another user's project", async () => {
     const res = await api("/api/test-cases", {
       as: "oid-alice",
@@ -485,16 +513,30 @@ describe("admins", () => {
   });
 
   it("cannot demote, unlink or delete themselves", async () => {
-    const res = await api(`/api/users/${ids.admin}`, {
+    for (const change of [{ role: "user" }, { azureId: "" }]) {
+      const res = await api(`/api/users/${ids.admin}`, {
+        as: "oid-admin",
+        body: { _method: "PATCH", ...change },
+      });
+      expect(res.status).toBe(403);
+    }
+    const renamed = await api(`/api/users/${ids.admin}`, {
       as: "oid-admin",
-      body: { _method: "PATCH", role: "user", azureId: "" },
+      body: {
+        _method: "PATCH",
+        name: "Admin",
+        role: "admin",
+        azureId: "oid-admin",
+      },
     });
-    expect(res.status).toBe(200);
-    const deleted = await api(`/api/users/${ids.admin}`, {
-      as: "oid-admin",
-      body: { _method: "DELETE" },
-    });
-    expect(deleted.status).toBe(403);
+    expect(renamed.status).toBe(200);
+    for (const id of [String(ids.admin), String(ids.admin).toUpperCase()]) {
+      const deleted = await api(`/api/users/${id}`, {
+        as: "oid-admin",
+        body: { _method: "DELETE" },
+      });
+      expect(deleted.status).not.toBe(200);
+    }
     const admin = await User.findById(ids.admin);
     expect(admin?.role).toBe("admin");
     expect(admin?.azureId).toBe("oid-admin");
@@ -532,5 +574,19 @@ describe("admins", () => {
     });
     expect(res.status).toBe(403);
     expect(await User.exists({ email: "csrf@example.test" })).toBeNull();
+  });
+
+  it("same-host requests from another scheme are rejected", async () => {
+    const res = await fetch("/api/users", {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${await tokenFor("oid-admin")}`,
+        origin: `https://${new URL(url("/")).host}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({ name: "x", email: "scheme@example.test" }),
+    });
+    expect(res.status).toBe(403);
+    expect(await User.exists({ email: "scheme@example.test" })).toBeNull();
   });
 });
