@@ -3,6 +3,8 @@ import { TestCase } from "~~/models";
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
 
   try {
     const testCaseId = getRouterParam(event, "id");
@@ -30,9 +32,9 @@ export default defineEventHandler(async (event) => {
     await testCase.save();
 
     // Populate related data before returning
-    await testCase.populate("assigned.user", "name email");
+    await testCase.populate("assigned.user", userFields);
     await testCase.populate("assigned.project", "name");
-    await testCase.populate("validated.user", "name email");
+    await testCase.populate("validated.user", userFields);
 
     return testCase;
   } catch (error: any) {

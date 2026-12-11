@@ -2,6 +2,8 @@ import { Project } from "~~/models";
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
 
   try {
     const body = await readBody(event);
@@ -17,8 +19,8 @@ export default defineEventHandler(async (event) => {
     await project.save();
 
     // Populate the owner and members before returning
-    await project.populate("owner", "name email");
-    await project.populate("members", "name email");
+    await project.populate("owner", userFields);
+    await project.populate("members", userFields);
 
     return project;
   } catch {

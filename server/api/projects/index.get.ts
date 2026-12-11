@@ -2,6 +2,8 @@ import { Project } from "~~/models";
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
 
   try {
     const filter =
@@ -10,8 +12,8 @@ export default defineEventHandler(async (event) => {
         : { $or: [{ owner: user._id }, { members: user._id }] };
 
     const projects = await Project.find(filter)
-      .populate("owner", "name email")
-      .populate("members", "name email");
+      .populate("owner", userFields)
+      .populate("members", userFields);
     return projects;
   } catch {
     throw createError({

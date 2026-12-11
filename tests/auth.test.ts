@@ -31,6 +31,7 @@ const ids = {
   aliceProject: new mongoose.Types.ObjectId(),
   bobProject: new mongoose.Types.ObjectId(),
   bobTestCase: new mongoose.Types.ObjectId(),
+  aliceTestCase: new mongoose.Types.ObjectId(),
 };
 
 async function getFreePort(): Promise<number> {
@@ -393,6 +394,56 @@ describe("cross-user access", () => {
     expect(testCase?.validated).toHaveLength(0);
   });
 
+  it("a project member cannot move a test case out of the owner's project", async () => {
+    await TestCase.create({
+      _id: ids.aliceTestCase,
+      inputs: [{ type: "txt", file: "alice.txt", filename: "alice.txt" }],
+      original: { answer: "alice" },
+      assigned: [{ project: ids.aliceProject }],
+      validated: [],
+    });
+    await Project.updateOne(
+      { _id: ids.bobProject },
+      { $addToSet: { members: ids.bob } },
+    );
+
+    const res = await api(`/api/test-cases/${ids.aliceTestCase}`, {
+      as: "oid-bob",
+      body: {
+        _method: "PATCH",
+        assigned: [{ project: String(ids.bobProject) }],
+      },
+    });
+    expect(res.status).toBe(403);
+    const deleted = await api(`/api/test-cases/${ids.aliceTestCase}`, {
+      as: "oid-bob",
+      body: { _method: "DELETE" },
+    });
+    expect(deleted.status).toBe(403);
+    const testCase = await TestCase.findById(ids.aliceTestCase);
+    expect(String(testCase?.assigned[0]?.project)).toBe(
+      String(ids.aliceProject),
+    );
+    await TestCase.deleteOne({ _id: ids.aliceTestCase });
+  });
+
+  it("non-admins do not see other users' emails through projects", async () => {
+    const res = await api(`/api/projects/${ids.aliceProject}`, {
+      as: "oid-bob",
+      body: {},
+    });
+    expect(res.status).toBe(200);
+    expect(JSON.stringify(res.data)).not.toContain("@example.test");
+  });
+
+  it("repeated filters are accepted", async () => {
+    const res = await api(
+      `/api/test-cases?project=${ids.aliceProject}&project=${ids.bobProject}`,
+      { as: "oid-bob" },
+    );
+    expect(res.status).toBe(200);
+  });
+
   it("a user cannot plant test cases in another user's project", async () => {
     const res = await api("/api/test-cases", {
       as: "oid-alice",
@@ -431,6 +482,22 @@ describe("admins", () => {
     });
     expect(res.status).toBe(200);
     expect((await User.findById(ids.bob))?.role).toBe("reviewer");
+  });
+
+  it("cannot demote, unlink or delete themselves", async () => {
+    const res = await api(`/api/users/${ids.admin}`, {
+      as: "oid-admin",
+      body: { _method: "PATCH", role: "user", azureId: "" },
+    });
+    expect(res.status).toBe(200);
+    const deleted = await api(`/api/users/${ids.admin}`, {
+      as: "oid-admin",
+      body: { _method: "DELETE" },
+    });
+    expect(deleted.status).toBe(403);
+    const admin = await User.findById(ids.admin);
+    expect(admin?.role).toBe("admin");
+    expect(admin?.azureId).toBe("oid-admin");
   });
 
   it("can open /manage", async () => {

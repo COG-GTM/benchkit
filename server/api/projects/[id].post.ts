@@ -2,6 +2,8 @@ import { Project } from "~~/models";
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
   const isAdmin = user.role === "admin";
 
   try {
@@ -68,8 +70,8 @@ export default defineEventHandler(async (event) => {
         { ...updateData, updatedAt: new Date() },
         { new: true, runValidators: true },
       )
-        .populate("owner", "name email")
-        .populate("members", "name email");
+        .populate("owner", userFields)
+        .populate("members", userFields);
 
       if (!updatedProject) {
         throw createError({
@@ -83,8 +85,8 @@ export default defineEventHandler(async (event) => {
 
     // Default GET behavior
     const project = await Project.findById(projectId)
-      .populate("owner", "name email")
-      .populate("members", "name email");
+      .populate("owner", userFields)
+      .populate("members", userFields);
 
     if (!project) {
       throw createError({

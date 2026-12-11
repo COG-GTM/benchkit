@@ -2,6 +2,8 @@ import { Project, TestCase } from "~~/models";
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
 
   try {
     const testCaseId = getRouterParam(event, "id");
@@ -27,14 +29,14 @@ export default defineEventHandler(async (event) => {
     const body = (await readBody(event)) || {};
     const method = body._method || "GET";
 
-    if (method === "DELETE") {
-      const ownsAssignedProject =
-        user.role === "admin" ||
-        (await Project.exists({
-          _id: { $in: existing.assigned.map((a) => String(a.project)) },
-          owner: user._id,
-        }));
+    const ownsAssignedProject =
+      user.role === "admin" ||
+      !!(await Project.exists({
+        _id: { $in: existing.assigned.map((a) => String(a.project)) },
+        owner: user._id,
+      }));
 
+    if (method === "DELETE") {
       if (!ownsAssignedProject) {
         throw createError({
           statusCode: 403,
@@ -56,6 +58,12 @@ export default defineEventHandler(async (event) => {
         }
       }
 
+      if (updateData.assigned !== undefined && !ownsAssignedProject) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: "Only a project owner or an admin can reassign it",
+        });
+      }
       await assertAssignableProjects(user, updateData.assigned);
 
       const updatedTestCase = await TestCase.findByIdAndUpdate(
@@ -64,7 +72,7 @@ export default defineEventHandler(async (event) => {
         { new: true, runValidators: true },
       )
         .populate("assigned.project", "name")
-        .populate("assigned.user", "name email");
+        .populate("assigned.user", userFields);
 
       if (!updatedTestCase) {
         throw createError({
@@ -79,7 +87,7 @@ export default defineEventHandler(async (event) => {
     // Default GET behavior
     const testCase = await TestCase.findById(testCaseId)
       .populate("assigned.project", "name")
-      .populate("assigned.user", "name email");
+      .populate("assigned.user", userFields);
 
     if (!testCase) {
       throw createError({

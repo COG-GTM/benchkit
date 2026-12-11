@@ -2,6 +2,8 @@ import { TestCase } from "~~/models";
 
 export default defineEventHandler(async (event) => {
   const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
 
   try {
     const query = getQuery(event);
@@ -10,19 +12,19 @@ export default defineEventHandler(async (event) => {
     const filter: any = {};
 
     if (query.project) {
-      filter["assigned.project"] = String(query.project);
+      filter["assigned.project"] = { $in: [query.project].flat().map(String) };
     }
 
     if (query.user) {
-      filter["assigned.user"] = String(query.user);
+      filter["assigned.user"] = { $in: [query.user].flat().map(String) };
     }
 
     const testCases = await TestCase.find({
       $and: [filter, await getTestCaseScope(user)],
     })
-      .populate("assigned.user", "name email")
+      .populate("assigned.user", userFields)
       .populate("assigned.project", "name")
-      .populate("validated.user", "name email")
+      .populate("validated.user", userFields)
       .sort({ createdAt: -1 });
 
     return testCases;

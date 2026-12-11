@@ -64,19 +64,22 @@ async function resolveUser(event: H3Event): Promise<AuthenticatedUser | null> {
     return null;
   }
 
+  let oid: unknown;
   try {
     const { payload } = await jwtVerify(token, config.jwks, {
       issuer: config.issuer,
       audience: config.audiences,
       algorithms: ["RS256"],
     });
-    if (typeof payload.oid !== "string" || !payload.oid) {
-      return null;
-    }
-    return await User.findOne({ azureId: payload.oid });
+    oid = payload.oid;
   } catch {
     return null;
   }
+
+  if (typeof oid !== "string" || !oid) {
+    return null;
+  }
+  return await User.findOne({ azureId: oid });
 }
 
 export async function requireUser(event: H3Event): Promise<AuthenticatedUser> {
@@ -135,7 +138,8 @@ export async function getTestCaseScope(
 
 /**
  * Rejects test case assignments to projects the user is not part of, so a
- * non-admin cannot plant or move test cases into someone else's project.
+ * non-admin cannot plant or move test cases into someone else's project, or
+ * leave a test case with no assignment (which would hide it from them).
  */
 export async function assertAssignableProjects(
   user: AuthenticatedUser,
@@ -145,10 +149,10 @@ export async function assertAssignableProjects(
     return;
   }
 
-  if (!Array.isArray(assigned)) {
+  if (!Array.isArray(assigned) || assigned.length === 0) {
     throw createError({
       statusCode: 400,
-      statusMessage: "assigned must be an array",
+      statusMessage: "assigned must list at least one project",
     });
   }
 
