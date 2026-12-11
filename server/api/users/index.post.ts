@@ -1,6 +1,8 @@
 import { User } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  await requireAdmin(event);
+
   try {
     const body = await readBody(event);
 
@@ -32,7 +34,6 @@ export default defineEventHandler(async (event) => {
     throw createError({
       statusCode: 500,
       statusMessage: "Failed to create user",
-      data: error,
     });
   }
 });

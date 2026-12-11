@@ -386,11 +386,7 @@ const submitValidation = async () => {
   isSubmitting.value = true;
 
   try {
-    // TODO: Get current user ID (for now using a placeholder)
-    const currentUserId = "60f7b3b3b3b3b3b3b3b3b3b3"; // This should come from auth
-
     await validateTestCase(originalData.value._id, {
-      user: currentUserId,
       comment: "Validation completed via review interface",
       data: validatedData.value,
     });

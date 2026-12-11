@@ -1,9 +1,20 @@
 import { Project, TestCase, User } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  // Seeding wipes every collection: never allow it against production data.
+  if (process.env.NODE_ENV === "production") {
+    throw createError({
+      statusCode: 403,
+      statusMessage: "Seeding is disabled in production",
+    });
+  }
+
+  const caller = await requireAdmin(event);
+
   try {
     // Clear existing data (optional, for development)
-    await User.deleteMany({});
+    // Keep the calling admin so they can still sign in afterwards.
+    await User.deleteMany({ _id: { $ne: caller._id } });
     await Project.deleteMany({});
     await TestCase.deleteMany({});
 
@@ -112,11 +123,10 @@ export default defineEventHandler(async (event) => {
         testCases: testCases.length,
       },
     };
-  } catch (error: any) {
+  } catch {
     throw createError({
       statusCode: 500,
       statusMessage: "Failed to seed database",
-      data: error.message,
     });
   }
 });

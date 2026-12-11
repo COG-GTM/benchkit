@@ -1,6 +1,10 @@
-import { TestCase } from "~~/models";
+import { Project, TestCase } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
+
   try {
     const testCaseId = getRouterParam(event, "id");
 
@@ -11,24 +15,67 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    const body = await readBody(event);
+    const existing = await TestCase.findOne({
+      $and: [{ _id: testCaseId }, await getTestCaseScope(user)],
+    }).select("assigned");
+
+    if (!existing) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: "Test case not found",
+      });
+    }
+
+    const body = (await readBody(event)) || {};
     const method = body._method || "GET";
 
-    if (method === "DELETE") {
-      const result = await TestCase.findByIdAndDelete(testCaseId);
+    // Changing or deleting a case requires owning every project it is
+    // assigned to; direct assignees and project members can only read it.
+    const assignedProjectIds = [
+      ...new Set(
+        existing.assigned
+          .filter((a) => a.project)
+          .map((a) => String(a.project)),
+      ),
+    ];
+    // Projects deleted since the case was assigned no longer count.
+    const assignedProjects = await Project.find({
+      _id: { $in: assignedProjectIds },
+    }).select("owner");
+    const ownsAssignedProject =
+      user.role === "admin" ||
+      (assignedProjects.length > 0 &&
+        assignedProjects.every((p) => String(p.owner) === String(user._id)));
 
-      if (!result) {
+    if (method === "DELETE") {
+      if (!ownsAssignedProject) {
         throw createError({
-          statusCode: 404,
-          statusMessage: "Test case not found",
+          statusCode: 403,
+          statusMessage: "Only a project owner or an admin can delete it",
         });
       }
+
+      await TestCase.findByIdAndDelete(testCaseId);
 
       return { success: true, message: "Test case deleted successfully" };
     }
 
     if (method === "PATCH") {
-      const { _method, ...updateData } = body;
+      // Validations are only added through /validate, as the caller.
+      const updateData: Record<string, unknown> = {};
+      for (const field of ["inputs", "original", "assigned"]) {
+        if (body[field] !== undefined) {
+          updateData[field] = body[field];
+        }
+      }
+
+      if (!ownsAssignedProject) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: "Only a project owner or an admin can change it",
+        });
+      }
+      await assertAssignableProjects(user, updateData.assigned);
 
       const updatedTestCase = await TestCase.findByIdAndUpdate(
         testCaseId,
@@ -36,7 +83,7 @@ export default defineEventHandler(async (event) => {
         { new: true, runValidators: true },
       )
         .populate("assigned.project", "name")
-        .populate("assigned.user", "name email");
+        .populate("assigned.user", userFields);
 
       if (!updatedTestCase) {
         throw createError({
@@ -51,7 +98,7 @@ export default defineEventHandler(async (event) => {
     // Default GET behavior
     const testCase = await TestCase.findById(testCaseId)
       .populate("assigned.project", "name")
-      .populate("assigned.user", "name email");
+      .populate("assigned.user", userFields);
 
     if (!testCase) {
       throw createError({

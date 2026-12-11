@@ -1,16 +1,24 @@
 import { Project } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+  // Only admins see other users' emails, as in the user list.
+  const userFields = user.role === "admin" ? "name email" : "name";
+
   try {
-    const projects = await Project.find()
-      .populate("owner", "name email")
-      .populate("members", "name email");
+    const filter =
+      user.role === "admin"
+        ? {}
+        : { $or: [{ owner: user._id }, { members: user._id }] };
+
+    const projects = await Project.find(filter)
+      .populate("owner", userFields)
+      .populate("members", userFields);
     return projects;
-  } catch (error) {
+  } catch {
     throw createError({
       statusCode: 500,
       statusMessage: "Failed to fetch projects",
-      data: error,
     });
   }
 });
