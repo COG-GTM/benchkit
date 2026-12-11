@@ -33,6 +33,18 @@ If MongoDB is running elsewhere, update `MONGODB_URI` in `.env` and run:
 pnpm dev:standalone
 ```
 
+## Authentication
+
+Every `/api/*` route requires a Microsoft Entra ID token for a known BenchKit user. Set `AZURE_TENANT_ID` and `AZURE_CLIENT_ID` (the app registration the tokens are issued for); without them the API rejects every request.
+
+- Run behind Azure App Service Authentication (which forwards `X-MS-TOKEN-AAD-ID-TOKEN`) or send `Authorization: Bearer <token>`.
+- A token maps to the user whose `azureId` equals its `oid` claim; that user's `role` decides access.
+- Admins manage users, all projects and test cases, `/manage` and `/api/seed` (disabled when `NODE_ENV=production`). Other users see only their own record, the projects they own or belong to, and the test cases assigned to them or to those projects.
+
+## Tests
+
+`pnpm test` builds the app and runs the API authorization tests against a throwaway `mongod` (set `MONGOD_BIN` if it is not on `PATH`).
+
 ## Tech Stack
 
 Nuxt 4, Vue 3, TypeScript, MongoDB / Mongoose, Nuxt UI, Tailwind CSS

@@ -1,8 +1,12 @@
 import { TestCase } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+
   try {
     const body = await readBody(event);
+
+    await assertAssignableProjects(user, body.assigned);
 
     const testCase = new TestCase({
       inputs: body.inputs,
@@ -20,9 +24,8 @@ export default defineEventHandler(async (event) => {
     return testCase;
   } catch (error: any) {
     throw createError({
-      statusCode: 500,
-      statusMessage: "Failed to create test case",
-      data: error,
+      statusCode: error.statusCode || 500,
+      statusMessage: error.statusMessage || "Failed to create test case",
     });
   }
 });

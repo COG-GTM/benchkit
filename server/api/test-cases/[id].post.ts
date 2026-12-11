@@ -1,6 +1,8 @@
-import { TestCase } from "~~/models";
+import { Project, TestCase } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+
   try {
     const testCaseId = getRouterParam(event, "id");
 
@@ -11,24 +13,50 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    const body = await readBody(event);
+    const existing = await TestCase.findOne({
+      $and: [{ _id: testCaseId }, await getTestCaseScope(user)],
+    }).select("assigned");
+
+    if (!existing) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: "Test case not found",
+      });
+    }
+
+    const body = (await readBody(event)) || {};
     const method = body._method || "GET";
 
     if (method === "DELETE") {
-      const result = await TestCase.findByIdAndDelete(testCaseId);
+      const ownsAssignedProject =
+        user.role === "admin" ||
+        (await Project.exists({
+          _id: { $in: existing.assigned.map((a) => String(a.project)) },
+          owner: user._id,
+        }));
 
-      if (!result) {
+      if (!ownsAssignedProject) {
         throw createError({
-          statusCode: 404,
-          statusMessage: "Test case not found",
+          statusCode: 403,
+          statusMessage: "Only a project owner or an admin can delete it",
         });
       }
+
+      await TestCase.findByIdAndDelete(testCaseId);
 
       return { success: true, message: "Test case deleted successfully" };
     }
 
     if (method === "PATCH") {
-      const { _method, ...updateData } = body;
+      // Validations are only added through /validate, as the caller.
+      const updateData: Record<string, unknown> = {};
+      for (const field of ["inputs", "original", "assigned"]) {
+        if (body[field] !== undefined) {
+          updateData[field] = body[field];
+        }
+      }
+
+      await assertAssignableProjects(user, updateData.assigned);
 
       const updatedTestCase = await TestCase.findByIdAndUpdate(
         testCaseId,

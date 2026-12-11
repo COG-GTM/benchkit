@@ -1,6 +1,12 @@
 import { User } from "~~/models";
 
+const ADMIN_EDITABLE_FIELDS = ["email", "name", "role", "azureId"] as const;
+const SELF_EDITABLE_FIELDS = ["name"] as const;
+
 export default defineEventHandler(async (event) => {
+  const caller = await requireUser(event);
+  const isAdmin = caller.role === "admin";
+
   try {
     const userId = getRouterParam(event, "id");
 
@@ -11,10 +17,24 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    const body = await readBody(event);
+    if (!isAdmin && String(caller._id) !== userId) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: "You can only access your own user record",
+      });
+    }
+
+    const body = (await readBody(event)) || {};
     const method = body._method || "GET";
 
     if (method === "DELETE") {
+      if (!isAdmin) {
+        throw createError({
+          statusCode: 403,
+          statusMessage: "Admin role required",
+        });
+      }
+
       const result = await User.findByIdAndDelete(userId);
 
       if (!result) {
@@ -28,7 +48,15 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === "PATCH") {
-      const { _method, ...updateData } = body;
+      const editableFields = isAdmin
+        ? ADMIN_EDITABLE_FIELDS
+        : SELF_EDITABLE_FIELDS;
+      const updateData: Record<string, unknown> = {};
+      for (const field of editableFields) {
+        if (body[field] !== undefined) {
+          updateData[field] = body[field];
+        }
+      }
 
       const updatedUser = await User.findByIdAndUpdate(
         userId,

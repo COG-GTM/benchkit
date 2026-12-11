@@ -1,6 +1,9 @@
 import { Project } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+  const isAdmin = user.role === "admin";
+
   try {
     const projectId = getRouterParam(event, "id");
 
@@ -11,8 +14,29 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    const body = await readBody(event);
+    const existing = await Project.findById(projectId).select("owner members");
+    const callerId = String(user._id);
+    const isOwner = !!existing && String(existing.owner) === callerId;
+    const isMember =
+      !!existing && existing.members.some((id) => String(id) === callerId);
+
+    // Hide projects the caller has no part in, as if they did not exist.
+    if (!existing || !(isAdmin || isOwner || isMember)) {
+      throw createError({
+        statusCode: 404,
+        statusMessage: "Project not found",
+      });
+    }
+
+    const body = (await readBody(event)) || {};
     const method = body._method || "GET";
+
+    if ((method === "DELETE" || method === "PATCH") && !(isAdmin || isOwner)) {
+      throw createError({
+        statusCode: 403,
+        statusMessage: "Only the project owner or an admin can modify it",
+      });
+    }
 
     if (method === "DELETE") {
       const result = await Project.findByIdAndDelete(projectId);
@@ -28,7 +52,16 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === "PATCH") {
-      const { _method, ...updateData } = body;
+      const updateData: Record<string, unknown> = {};
+      for (const field of ["name", "description", "members"]) {
+        if (body[field] !== undefined) {
+          updateData[field] = body[field];
+        }
+      }
+      // Transferring ownership is an admin action.
+      if (isAdmin && body.owner !== undefined) {
+        updateData.owner = body.owner;
+      }
 
       const updatedProject = await Project.findByIdAndUpdate(
         projectId,

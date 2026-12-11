@@ -437,6 +437,8 @@
 </template>
 
 <script setup lang="ts">
+definePageMeta({ middleware: "admin" });
+
 import type { TableColumn, TabsItem } from "@nuxt/ui";
 import { h, nextTick, resolveComponent } from "vue";
 import type { IProject, ITestCase, IUser } from "~~/models";

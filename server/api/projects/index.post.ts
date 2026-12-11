@@ -1,13 +1,16 @@
 import { Project } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+
   try {
     const body = await readBody(event);
 
     const project = new Project({
       name: body.name,
       description: body.description,
-      owner: body.owner,
+      // Only admins may create projects on behalf of someone else.
+      owner: user.role === "admin" && body.owner ? body.owner : user._id,
       members: body.members || [],
     });
 
@@ -18,11 +21,10 @@ export default defineEventHandler(async (event) => {
     await project.populate("members", "name email");
 
     return project;
-  } catch (error: any) {
+  } catch {
     throw createError({
       statusCode: 500,
       statusMessage: "Failed to create project",
-      data: error,
     });
   }
 });

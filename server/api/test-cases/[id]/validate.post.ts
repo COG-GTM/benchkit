@@ -1,11 +1,16 @@
+import { Types } from "mongoose";
 import { TestCase } from "~~/models";
 
 export default defineEventHandler(async (event) => {
+  const user = await requireUser(event);
+
   try {
     const testCaseId = getRouterParam(event, "id");
     const body = await readBody(event);
 
-    const testCase = await TestCase.findById(testCaseId);
+    const testCase = await TestCase.findOne({
+      $and: [{ _id: testCaseId }, await getTestCaseScope(user)],
+    });
 
     if (!testCase) {
       throw createError({
@@ -14,10 +19,10 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    // Add validation to the test case
+    // Add validation to the test case, attributed to the signed-in user
     testCase.validated.push({
       timestamp: new Date(),
-      user: body.user,
+      user: new Types.ObjectId(String(user._id)),
       comment: body.comment,
       data: body.data,
     });
@@ -32,9 +37,8 @@ export default defineEventHandler(async (event) => {
     return testCase;
   } catch (error: any) {
     throw createError({
-      statusCode: 500,
-      statusMessage: "Failed to validate test case",
-      data: error,
+      statusCode: error.statusCode || 500,
+      statusMessage: error.statusMessage || "Failed to validate test case",
     });
   }
 });
