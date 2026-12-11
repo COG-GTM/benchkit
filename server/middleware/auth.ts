@@ -20,13 +20,14 @@ export default defineEventHandler(async (event) => {
   // form post would carry the session: reject state changes from other origins.
   const origin = getRequestHeader(event, "origin");
   if (!SAFE_METHODS.has(event.method) && origin) {
-    let originHost: string | undefined;
+    let requestOrigin: string | undefined;
     try {
-      originHost = new URL(origin).host;
+      requestOrigin = new URL(origin).origin;
     } catch {
-      originHost = undefined;
+      requestOrigin = undefined;
     }
-    if (originHost !== getRequestHost(event, { xForwardedHost: true })) {
+    const serverOrigin = `${getRequestProtocol(event, { xForwardedProto: true })}://${getRequestHost(event, { xForwardedHost: true })}`;
+    if (requestOrigin !== serverOrigin) {
       throw createError({
         statusCode: 403,
         statusMessage: "Cross-origin request rejected",
