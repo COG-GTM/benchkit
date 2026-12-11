@@ -29,12 +29,22 @@ export default defineEventHandler(async (event) => {
     const body = (await readBody(event)) || {};
     const method = body._method || "GET";
 
+    // Changing or deleting a case requires owning every project it is
+    // assigned to; direct assignees and project members can only read it.
+    const assignedProjectIds = [
+      ...new Set(
+        existing.assigned
+          .filter((a) => a.project)
+          .map((a) => String(a.project)),
+      ),
+    ];
     const ownsAssignedProject =
       user.role === "admin" ||
-      !!(await Project.exists({
-        _id: { $in: existing.assigned.map((a) => String(a.project)) },
-        owner: user._id,
-      }));
+      (assignedProjectIds.length > 0 &&
+        (await Project.countDocuments({
+          _id: { $in: assignedProjectIds },
+          owner: user._id,
+        })) === assignedProjectIds.length);
 
     if (method === "DELETE") {
       if (!ownsAssignedProject) {
@@ -58,10 +68,10 @@ export default defineEventHandler(async (event) => {
         }
       }
 
-      if (updateData.assigned !== undefined && !ownsAssignedProject) {
+      if (!ownsAssignedProject) {
         throw createError({
           statusCode: 403,
-          statusMessage: "Only a project owner or an admin can reassign it",
+          statusMessage: "Only a project owner or an admin can change it",
         });
       }
       await assertAssignableProjects(user, updateData.assigned);
