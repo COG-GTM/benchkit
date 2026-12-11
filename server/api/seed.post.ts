@@ -9,11 +9,12 @@ export default defineEventHandler(async (event) => {
     });
   }
 
-  await requireAdmin(event);
+  const caller = await requireAdmin(event);
 
   try {
     // Clear existing data (optional, for development)
-    await User.deleteMany({});
+    // Keep the calling admin so they can still sign in afterwards.
+    await User.deleteMany({ _id: { $ne: caller._id } });
     await Project.deleteMany({});
     await TestCase.deleteMany({});
 

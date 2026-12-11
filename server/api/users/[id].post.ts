@@ -17,7 +17,9 @@ export default defineEventHandler(async (event) => {
       });
     }
 
-    if (!isAdmin && String(caller._id) !== userId) {
+    const isSelf = String(caller._id) === userId;
+
+    if (!isAdmin && !isSelf) {
       throw createError({
         statusCode: 403,
         statusMessage: "You can only access your own user record",
@@ -28,10 +30,13 @@ export default defineEventHandler(async (event) => {
     const method = body._method || "GET";
 
     if (method === "DELETE") {
-      if (!isAdmin) {
+      // Admins cannot delete themselves, so BenchKit always keeps an admin.
+      if (!isAdmin || isSelf) {
         throw createError({
           statusCode: 403,
-          statusMessage: "Admin role required",
+          statusMessage: isAdmin
+            ? "You cannot delete your own account"
+            : "Admin role required",
         });
       }
 
@@ -48,9 +53,10 @@ export default defineEventHandler(async (event) => {
     }
 
     if (method === "PATCH") {
-      const editableFields = isAdmin
-        ? ADMIN_EDITABLE_FIELDS
-        : SELF_EDITABLE_FIELDS;
+      // Nobody changes their own role or Entra ID, so an admin cannot lock
+      // themselves (and possibly everyone) out of administration.
+      const editableFields =
+        isAdmin && !isSelf ? ADMIN_EDITABLE_FIELDS : SELF_EDITABLE_FIELDS;
       const updateData: Record<string, unknown> = {};
       for (const field of editableFields) {
         if (body[field] !== undefined) {
