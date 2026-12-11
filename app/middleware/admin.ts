@@ -15,6 +15,10 @@ export default defineNuxtRouteMiddleware(async () => {
   }
 
   return abortNavigation(
-    createError({ statusCode: 403, statusMessage: "Admin access required" }),
+    createError({
+      statusCode: 403,
+      statusMessage: "Admin access required",
+      fatal: true,
+    }),
   );
 });
